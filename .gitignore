@@ -1,0 +1,13 @@
+.venv/
+.env
+data/
+*.db
+*.sqlite
+*.sqlite3
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest_tmp/
+.mypy_cache/
+.ruff_cache/
+.streamlit/secrets.toml
