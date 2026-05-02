@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import streamlit as st
@@ -28,6 +27,50 @@ from src.utils import split_csv
 
 
 st.set_page_config(page_title="Gut & Fitness Food Intelligence", page_icon="food", layout="wide")
+
+
+st.markdown(
+    """
+    <style>
+    .result-card {
+        border: 1px solid rgba(120, 120, 120, 0.24);
+        border-radius: 8px;
+        padding: 0.9rem 1rem;
+        margin: 0.45rem 0;
+        background: rgba(250, 250, 250, 0.04);
+    }
+    .section-title {
+        font-size: 0.92rem;
+        font-weight: 700;
+        margin: 0 0 0.35rem 0;
+    }
+    .muted-text {
+        color: rgba(120, 120, 120, 0.95);
+        font-size: 0.88rem;
+    }
+    .chip {
+        display: inline-block;
+        border: 1px solid rgba(120, 120, 120, 0.28);
+        border-radius: 999px;
+        padding: 0.18rem 0.55rem;
+        margin: 0.14rem 0.2rem 0.14rem 0;
+        font-size: 0.84rem;
+        background: rgba(120, 120, 120, 0.08);
+    }
+    .verdict {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 0.28rem 0.7rem;
+        font-size: 0.86rem;
+        font-weight: 700;
+        text-transform: capitalize;
+        background: rgba(43, 125, 91, 0.14);
+        border: 1px solid rgba(43, 125, 91, 0.28);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_resource
@@ -187,7 +230,9 @@ def render_profile_dashboard(storage: Repository, profile: UserProfile) -> UserP
         col2.metric("TDEE", profile.metabolism_estimates.get("tdee") or "unknown")
         col3.metric("Digestion", profile.digestion_estimates.get("digestion_profile", {}).get("overall_digestive_stability", "unknown"))
         col4.metric("Goal", profile.goal_profile.primary_goal or "unknown")
-        st.json(profile.personalization_summary)
+        render_personalization_summary(profile.personalization_summary)
+        # Raw JSON debug view. Uncomment when you want to inspect the exact model/profile payload.
+        # st.json(profile.personalization_summary)
     return profile
 
 
@@ -242,15 +287,23 @@ def render_analysis_result(analysis: dict[str, Any]) -> None:
     col3.metric("Fitness", analysis.get("fitness_score"))
     col4.metric("Metabolism", analysis.get("metabolism_fit_score"))
     col5.metric("Recovery", analysis.get("recovery_score"))
-    st.markdown(f"**Verdict:** `{analysis.get('verdict')}`")
-    st.write(analysis.get("food_summary", ""))
+    st.markdown(f"<span class='verdict'>{_display_value(analysis.get('verdict'))}</span>", unsafe_allow_html=True)
+    st.markdown(f"<div class='result-card'>{_display_value(analysis.get('food_summary'))}</div>", unsafe_allow_html=True)
+
     col1, col2 = st.columns(2)
-    col1.write("Why")
-    col1.write(analysis.get("why", []))
-    col2.write("Watch out for")
-    col2.write(analysis.get("watch_out_for", []))
-    st.write("Portion:", analysis.get("portion_guidance"))
-    st.write("Timing:", analysis.get("timing_guidance"))
+    with col1:
+        render_text_list("Why", analysis.get("why", []))
+        render_text_list("Benefits for you", analysis.get("benefits_for_user", []))
+        render_text_list("Best use case", analysis.get("best_use_case", []))
+    with col2:
+        render_text_list("Risks for you", analysis.get("risks_for_user", []))
+        render_text_list("Watch out for", analysis.get("watch_out_for", []))
+        render_text_list("Safer alternatives", analysis.get("safer_alternatives", []))
+
+    col1, col2 = st.columns(2)
+    render_note(col1, "Portion guidance", analysis.get("portion_guidance"))
+    render_note(col2, "Timing guidance", analysis.get("timing_guidance"))
+    st.caption(f"Confidence: {_display_value(analysis.get('confidence'))}")
 
 
 def render_action_buttons(storage: Repository, profile: UserProfile, settings: Any, food: dict[str, Any], analysis: dict[str, Any]) -> None:
@@ -275,7 +328,9 @@ def render_action_buttons(storage: Repository, profile: UserProfile, settings: A
     for _, _, key in actions:
         if st.session_state.get(f"action_{key}"):
             with st.expander(key.replace("_", " ").title(), expanded=True):
-                st.json(st.session_state[f"action_{key}"])
+                render_beautiful_payload(st.session_state[f"action_{key}"])
+                # Raw JSON debug view. Uncomment when you want to inspect the exact response.
+                # st.json(st.session_state[f"action_{key}"])
 
     with st.form("feedback"):
         feedback_text = st.text_area("Save my response after eating")
@@ -298,6 +353,109 @@ def build_context(profile: UserProfile) -> dict[str, Any]:
         "digestion": profile.digestion_estimates,
         "personalization_summary": profile.personalization_summary,
     }
+
+
+def render_personalization_summary(summary_payload: dict[str, Any]) -> None:
+    summary = summary_payload.get("personalization_summary", summary_payload)
+    st.markdown(f"**{_display_value(summary.get('user_type_label', 'Personalized profile'))}**")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        render_text_list("Goal priority", summary.get("goal_priority", []), chips=True)
+        render_text_list("Best food patterns", summary.get("best_food_patterns", []))
+        render_text_list("Major support factors", summary.get("major_food_support_factors", []))
+    with col2:
+        render_text_list("Caution food patterns", summary.get("caution_food_patterns", []))
+        render_text_list("Major risk factors", summary.get("major_food_risk_factors", []))
+        render_text_list("Meal timing guidance", summary.get("meal_timing_guidance", []))
+    render_text_list("Recovery guidance", summary.get("recovery_guidance", []))
+
+
+def render_beautiful_payload(payload: dict[str, Any]) -> None:
+    if not isinstance(payload, dict):
+        st.write(payload)
+        return
+
+    headline = payload.get("headline") or payload.get("recipe_name") or payload.get("notice")
+    if headline:
+        st.markdown(f"**{_display_value(headline)}**")
+
+    for key, value in payload.items():
+        if key in {"headline", "recipe_name", "notice"}:
+            continue
+        render_payload_value(_labelize(key), value)
+
+
+def render_payload_value(label: str, value: Any) -> None:
+    if value in (None, "", [], {}):
+        return
+    if isinstance(value, list):
+        if all(isinstance(item, dict) for item in value):
+            st.markdown(f"<div class='section-title'>{label}</div>", unsafe_allow_html=True)
+            for item in value:
+                render_dict_card(item)
+            return
+        render_text_list(label, value)
+        return
+    if isinstance(value, dict):
+        st.markdown(f"<div class='section-title'>{label}</div>", unsafe_allow_html=True)
+        render_dict_card(value)
+        return
+    render_note(st, label, value)
+
+
+def render_dict_card(payload: dict[str, Any]) -> None:
+    st.markdown("<div class='result-card'>", unsafe_allow_html=True)
+    for key, value in payload.items():
+        if isinstance(value, list):
+            render_text_list(_labelize(key), value)
+        elif isinstance(value, dict):
+            st.markdown(f"**{_labelize(key)}**")
+            st.table([{"Field": _labelize(child_key), "Value": _display_value(child_value)} for child_key, child_value in value.items()])
+        else:
+            st.markdown(f"**{_labelize(key)}:** {_display_value(value)}")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+def render_text_list(label: str, values: Any, chips: bool = False) -> None:
+    items = values if isinstance(values, list) else [values]
+    items = [item for item in items if item not in (None, "")]
+    if not items:
+        return
+
+    st.markdown(f"<div class='section-title'>{label}</div>", unsafe_allow_html=True)
+    if chips:
+        chips_html = "".join(f"<span class='chip'>{_display_value(item)}</span>" for item in items)
+        st.markdown(chips_html, unsafe_allow_html=True)
+        return
+    for item in items:
+        st.markdown(f"- {_display_value(item)}")
+
+
+def render_note(container: Any, label: str, value: Any) -> None:
+    if value in (None, ""):
+        return
+    container.markdown(
+        f"<div class='result-card'><div class='section-title'>{label}</div>"
+        f"<div>{_display_value(value)}</div></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _labelize(value: str) -> str:
+    return value.replace("_", " ").strip().title()
+
+
+def _display_value(value: Any) -> str:
+    if value is None:
+        return "Unknown"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, (list, tuple)):
+        return ", ".join(_display_value(item) for item in value)
+    if isinstance(value, dict):
+        return ", ".join(f"{_labelize(str(key))}: {_display_value(child)}" for key, child in value.items())
+    return str(value).replace("_", " ")
 
 
 if __name__ == "__main__":
